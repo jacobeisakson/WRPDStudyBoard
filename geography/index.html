@@ -79,19 +79,21 @@ async function renderBeats(){
  try{
  const query='[out:json][timeout:25];way["waterway"]["name"="Clear Creek"](39.72,-105.21,39.83,-105.01);out geom;';
  let paths=[];try{paths=JSON.parse(localStorage.getItem('wr_creek_beat_v1')||'[]')}catch(e){}for(const endpoint of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){try{const res=await fetch(endpoint+'?'+new URLSearchParams({data:query}),{signal:AbortSignal.timeout(30000)});if(!res.ok)continue;paths=(await res.json()).elements.filter(e=>e.geometry?.length>1).map(e=>e.geometry.map(p=>[p.lon,p.lat]));if(paths.length){try{localStorage.setItem('wr_creek_beat_v1',JSON.stringify(paths))}catch(e){}break}}catch(e){}}
- if(!paths.length){paths=[[[-105.16,39.775],[-105.145,39.777],[-105.13,39.777],[-105.115,39.779],[-105.10,39.781],[-105.085,39.782],[-105.07,39.785],[-105.05,39.79]]];$('beatStatus').textContent='Approximate creek fallback';}
+ if(!paths.length){paths=[[[-105.16,39.775],[-105.145,39.777],[-105.13,39.777],[-105.115,39.779],[-105.10,39.778],[-105.085,39.776],[-105.07,39.774],[-105.05,39.771]]];$('beatStatus').textContent='Approximate creek fallback';}
  if(!beatEnabled)return;
- const east=(streetLng('Upham')+streetLng('Teller'))/2,kip=streetLng('Kipling'),miller=streetLng('Miller');
- if(![east,kip,miller].every(Number.isFinite))throw Error('Street grid unavailable');
- const south=39.70,north=39.85,west=-105.24,right=-105.00;
- const creekAt=x=>{const ys=[];for(const p of paths)for(let i=1;i<p.length;i++){const a=p[i-1],b=p[i];if(x>=Math.min(a[0],b[0])&&x<=Math.max(a[0],b[0])&&a[0]!==b[0])ys.push(a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]))}return ys.length?ys.reduce((a,b)=>a+b,0)/ys.length:null};
- const trace=[];for(let x=Math.min(kip,miller);x<east;x+=.00015){const y=creekAt(x);if(y!==null)trace.push([x,y])}const end=creekAt(east);if(end!==null)trace.push([east,end]);if(trace.length<5||end===null||creekAt(kip)===null||creekAt(miller)===null)throw Error('Incomplete creek geometry');
- const segment=x=>[[x,creekAt(x)],...trace.filter(p=>p[0]>x&&p[0]<east),[east,end]];
+ const upham=streetLng('Upham'),teller=streetLng('Teller'),kip=streetLng('Kipling'),miller=streetLng('Miller');
+ if(![upham,teller,kip,miller].every(Number.isFinite))throw Error('Street grid unavailable');
+ const east=Math.max(upham,teller),south=39.70,north=39.85,west=-105.24,right=-105.00;
+ const creekAt=x=>{const ys=[];for(const p of paths)for(let i=1;i<p.length;i++){const a=p[i-1],b=p[i];if(x>=Math.min(a[0],b[0])&&x<=Math.max(a[0],b[0])&&a[0]!==b[0])ys.push(a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]))}return ys.length?Math.min(...ys):null};
+ const segment=x=>{const points=[[x,creekAt(x)]];for(let lon=x+.00005;lon<east;lon+=.00005){const y=creekAt(lon);if(y!==null)points.push([lon,y])}points.push([east,creekAt(east)]);if(points.some(p=>p[1]===null))throw Error('Incomplete creek geometry');return points};
  const s=segment(kip),t=segment(miller);
  const poly=pts=>turf.polygon([[...pts,pts[0]]]);const clip=p=>turf.intersect(turf.featureCollection([boundaryFeature,p]));
- const one=clip(poly([[east,south],[right,south],[right,north],[east,north]]));
- const two=clip(poly([[kip,south],[east,south],...s.slice().reverse()]));
- const three=clip(poly([...t,[east,north],[miller,north]]));
+ // Provisional street-aligned jogs, pending exact official transition intersections.
+ const jogSouth=39.7695,jogNorth=39.7805;
+ const one=clip(poly([[teller,south],[right,south],[right,north],[teller,north],[teller,jogNorth],[upham,jogNorth],[upham,jogSouth],[teller,jogSouth]]));
+ const subtractOne=f=>f&&one?turf.difference(turf.featureCollection([f,one])):f;
+ const two=subtractOne(clip(poly([[kip,south],[east,south],...s.slice().reverse()])));
+ const three=subtractOne(clip(poly([...t,[east,north],[miller,north]])));
  let four=boundaryFeature;for(const p of [one,two,three])if(p&&four)four=turf.difference(turf.featureCollection([four,p]));
  beatLayer=L.layerGroup().addTo(map);
  [one,two,three,four].forEach((f,i)=>{if(!f)return;const color=['#9970e5','#8bc34a','#f18b79','#26b8b0'][i];L.geoJSON(f,{style:{color,weight:2,fillColor:color,fillOpacity:.22},interactive:false}).addTo(beatLayer);const p=turf.pointOnFeature(f).geometry.coordinates;L.marker([p[1],p[0]],{interactive:false,icon:L.divIcon({className:'beat-label',html:'BEAT '+(i+1),iconSize:[64,20],iconAnchor:[32,10]})}).addTo(beatLayer)});
